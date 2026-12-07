@@ -897,12 +897,39 @@
 
         function initMap() {
             if (map) return;
-            const voyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap, &copy; CARTO' });
-            const darkMatter = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap, &copy; CARTO' });
-            const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors' });
-            const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri' });
-            const baseMaps = { "Voyager (Light)": voyager, "Dark Matter": darkMatter, "OpenStreetMap": osm, "Satellite Imagery": satellite };
-            map = L.map('map', { preferCanvas: true, layers: [voyager] }).setView([54.5, -3.0], 6);
+            const streetMap = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { 
+                maxZoom: 19,
+                crossOrigin: true,
+                attribution: 'Tiles &copy; Esri' 
+            });
+            const lightCanvas = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { 
+                maxZoom: 16,
+                crossOrigin: true,
+                attribution: 'Tiles &copy; Esri' 
+            });
+            const darkCanvas = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { 
+                maxZoom: 16,
+                crossOrigin: true,
+                attribution: 'Tiles &copy; Esri' 
+            });
+            const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+                maxZoom: 19,
+                crossOrigin: true,
+                attribution: '&copy; OpenStreetMap contributors' 
+            });
+            const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { 
+                maxZoom: 19,
+                crossOrigin: true,
+                attribution: 'Tiles &copy; Esri' 
+            });
+            const baseMaps = { 
+                "Street Map (Clean)": streetMap, 
+                "Light Gray (Data Focus)": lightCanvas, 
+                "Dark Matter": darkCanvas, 
+                "OpenStreetMap": osm, 
+                "Satellite Imagery": satellite 
+            };
+            map = L.map('map', { preferCanvas: true, layers: [streetMap] }).setView([54.5, -3.0], 6);
             L.control.layers(baseMaps, null, { position: 'topright' }).addTo(map);
             L.control.scale({ imperial: true, metric: true, position: 'bottomright' }).addTo(map);
 
@@ -2987,8 +3014,8 @@ async function detectCarJourneys() {
                 const minTileY = lat2tile(maxLat, zoom) - 1;
                 const maxTileY = lat2tile(worldScale.minLat, zoom) + 1;
                 for (let tx = minTileX; tx <= maxTileX; tx++) {
-                    for (let ty = minTileY; ty <= maxTileY; ty++) {
-                        const url = `https://a.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${tx}/${ty}.png`;
+                    for (let ty = minTileY; ty <= maxTileY; ty++) {const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${tx}`;
+                        
                         const tileWest = tile2long(tx, zoom);
                         const tileEast = tile2long(tx + 1, zoom);
                         const tileNorth = tile2lat(ty, zoom);
