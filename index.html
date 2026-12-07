@@ -2167,8 +2167,10 @@ async function detectCarJourneys() {
             // Map Certainty % to Ratio
             const ratioThreshold = 7 - (certaintyInput / 100 * 5.9);
             const MIN_DISPLACEMENT = minDispInput; 
-            const MAX_GAP = 2 * 60 * 60 * 1000;
+            const MAX_GAP = 45 * 60 * 1000; // Max 45 min gap between consecutive points
             const MIN_DURATION = 10 * 60 * 1000; 
+            const MAX_DWELL_TIME = 20 * 60 * 1000; // Stop journey if stationary for > 20 mins
+            const MIN_AVG_SPEED_KMH = 15; // Minimum average speed (km/h) to filter out multi-day lingers
             
             const journeys = [];
             const entities = [...new Set(filtered.map(d => d.entity))];
@@ -2182,14 +2184,27 @@ async function detectCarJourneys() {
                     let bestEndIdx = -1;
                     let currentPathLength = 0;
                     let maxDisp = 0;
+                    let lastMoveTs = ePoints[startIdx].ts;
+                    let lastMoveLat = ePoints[startIdx].lat;
+                    let lastMoveLng = ePoints[startIdx].lng;
 
                     for (let i = startIdx + 1; i < ePoints.length; i++) {
                         const gap = ePoints[i].ts - ePoints[i-1].ts;
                         if (gap > MAX_GAP) break;
 
-                        currentPathLength += getDistance(ePoints[i-1].lat, ePoints[i-1].lng, ePoints[i].lat, ePoints[i].lng);
+                        const stepDist = getDistance(ePoints[i-1].lat, ePoints[i-1].lng, ePoints[i].lat, ePoints[i].lng);
+                        currentPathLength += stepDist;
+
+                        // Track significant movement (> 0.5 km) to detect arrival / stationary dwell
+                        if (getDistance(lastMoveLat, lastMoveLng, ePoints[i].lat, ePoints[i].lng) > 0.5) {
+                            lastMoveTs = ePoints[i].ts;
+                            lastMoveLat = ePoints[i].lat;
+                            lastMoveLng = ePoints[i].lng;
+                        } else if (ePoints[i].ts - lastMoveTs > MAX_DWELL_TIME) {
+                            break; // Entity has stopped moving; end the journey search
+                        }
+
                         const disp = getDistance(ePoints[startIdx].lat, ePoints[startIdx].lng, ePoints[i].lat, ePoints[i].lng);
-                        
                         if (disp > maxDisp) maxDisp = disp;
 
                         // Break out if the entity turns back heavily, signaling the end of an outbound leg
@@ -2198,13 +2213,30 @@ async function detectCarJourneys() {
                         }
 
                         const duration = ePoints[i].ts - ePoints[startIdx].ts;
-                        if (duration >= MIN_DURATION && disp >= MIN_DISPLACEMENT && currentPathLength <= disp * ratioThreshold) {
+                        const avgSpeedKmh = duration > 0 ? (disp / (duration / 3600000)) : 0;
+
+                        if (
+                            duration >= MIN_DURATION &&
+                            disp >= MIN_DISPLACEMENT &&
+                            currentPathLength <= disp * ratioThreshold &&
+                            avgSpeedKmh >= MIN_AVG_SPEED_KMH
+                        ) {
                             bestEndIdx = i;
                         }
                     }
 
                     if (bestEndIdx !== -1) {
-                        journeys.push(ePoints.slice(startIdx, bestEndIdx + 1));
+                        // Trim stationary pings from the start and end so timestamps reflect actual departure/arrival
+                        let trimStart = startIdx;
+                        while (trimStart < bestEndIdx && getDistance(ePoints[trimStart].lat, ePoints[trimStart].lng, ePoints[trimStart + 1].lat, ePoints[trimStart + 1].lng) < 0.3) {
+                            trimStart++;
+                        }
+                        let trimEnd = bestEndIdx;
+                        while (trimEnd > trimStart && getDistance(ePoints[trimEnd].lat, ePoints[trimEnd].lng, ePoints[trimEnd - 1].lat, ePoints[trimEnd - 1].lng) < 0.3) {
+                            trimEnd--;
+                        }
+
+                        journeys.push(ePoints.slice(trimStart, trimEnd + 1));
                         startIdx = bestEndIdx; // Continue checking from the end of the last valid journey
                     } else {
                         startIdx++; // Shift forward and look for a new start point
@@ -2459,7 +2491,14 @@ async function detectCarJourneys() {
 
         function zoomToFit(data) {
             const points = data || allData, filteredPoints = points.filter(p => activeEntityFilters.has(p.entity));
-            if (filteredPoints.length > 0) { map.fitBounds(L.latLngBounds(filteredPoints.map(d => [d.lat, d.lng])), { padding: [40, 40], animate: true });
+            if (filteredPoints.length > 0 && map) {
+                setTimeout(() => {
+                    map.invalidateSize();
+                    const bounds = L.latLngBounds(filteredPoints.map(d => [d.lat, d.lng]));
+                    if (bounds.isValid()) {
+                        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16, animate: true });
+                    }
+                }, 150);
             }
         }
 
